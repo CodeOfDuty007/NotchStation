@@ -3,7 +3,7 @@
 Thank you for taking the time to contribute! ❤️
 
 This is a personal fork of [Boring Notch](https://github.com/TheBoredTeam/boring.notch) that adds a
-Clipboard History tab and a Screenshots tray. These guidelines cover contributing to *this* repository; if
+Clipboard History tab, Screenshots tray, Pomodoro timer and focus duck. These guidelines cover contributing to *this* repository; if
 your change is a fix or feature for the base app rather than these additions, consider sending it upstream
 instead.
 

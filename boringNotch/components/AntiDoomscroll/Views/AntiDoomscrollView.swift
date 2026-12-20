@@ -114,7 +114,7 @@ private struct DoomRuleRow: View {
             ProgressView(value: min(1, rule.usedSeconds / Double(rule.limitSeconds)))
                 .tint(rule.isExhausted ? .red : Color.effectiveAccent)
                 .frame(width: 90)
-            Text("\(PomodoroTimeFormat.display(rule.usedSeconds)) / \(PomodoroTimeFormat.display(Double(rule.limitSeconds)))")
+            Text("\(PomodoroTimeFormat.display(min(rule.usedSeconds.rounded(.down), Double(rule.limitSeconds)))) / \(PomodoroTimeFormat.display(Double(rule.limitSeconds)))")
                 .font(.system(size: 10, weight: .medium)).monospacedDigit()
                 .frame(width: 92, alignment: .trailing)
             Button(action: onDelete) {

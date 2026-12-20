@@ -17,53 +17,12 @@ struct DuckTrip {
     var action: @MainActor () async -> Bool
 }
 
-enum DuckGeometry {
-    /// Quartz (top-left origin, primary display) rect -> Cocoa (bottom-left origin) rect.
-    static func cocoaRect(fromQuartz r: CGRect, primaryHeight: CGFloat) -> CGRect {
-        CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
-    }
-
+extension DuckGeometry {
     /// The screen containing the rect's centre (falls back to the best overlap, then the main screen).
     static func screen(for cocoaRect: CGRect, screens: [NSScreen] = NSScreen.screens) -> NSScreen? {
         let c = CGPoint(x: cocoaRect.midX, y: cocoaRect.midY)
         if let hit = screens.first(where: { $0.frame.contains(c) }) { return hit }
         return screens.max { $0.frame.intersection(cocoaRect).area < $1.frame.intersection(cocoaRect).area } ?? NSScreen.main
-    }
-
-    /// Estimated position of the active tab's close "X". Scripting exposes no tab geometry, so
-    /// this is derived from the window frame, the tab count and the active tab's index
-    /// (Chromium browsers: tabs share the strip between the traffic lights and the new-tab
-    /// button, close button at the tab's right; Safari: tabs share the full width, close
-    /// button at the tab's left). The close itself is done by scripting, not by this point.
-    static func tabTarget(windowCocoa r: CGRect, isSafari: Bool, index: Int, count: Int,
-                          anchor: (index: Int, closeX: CGFloat)? = nil, fullScreen: Bool = false) -> CGPoint {
-        let n = CGFloat(max(count, 1)), i = CGFloat(min(max(index, 1), max(count, 1)))
-        if isSafari {
-            let w = r.width / n
-            return CGPoint(x: min(r.minX + (i - 1) * w + 16, r.maxX - 40), y: r.maxY - 66)
-        }
-        // Calibrated on Chrome: tabs start ~100pt in (traffic lights + tab-search button), are
-        // up to 240pt wide with a 2pt overlap, and the cross sits 19pt from a tab's right edge.
-        let left: CGFloat = 100, right: CGFloat = 90, overlap: CGFloat = 2
-        let tabW = min(240, max(60, (r.width - left - right) / n + overlap))
-        let pitch = tabW - overlap
-        var x = r.minX + left + (i - 1) * pitch + tabW - 19
-        // A measured position of the active tab's cross (read from a screenshot) beats the
-        // estimate; other tabs are placed relative to it.
-        if let anchor { x = r.minX + anchor.closeX + (i - CGFloat(anchor.index)) * pitch }
-        x = min(x, r.maxX - 90)
-        // Full screen hides the tab strip until the pointer reaches the top edge: aim there.
-        return CGPoint(x: x, y: fullScreen ? r.maxY - 6 : r.maxY - 20)
-    }
-
-    /// Whether a window covers its whole screen including the menu bar (native full screen).
-    static func isFullScreen(windowCocoa r: CGRect, screen: CGRect) -> Bool {
-        abs(r.width - screen.width) < 2 && abs(r.height - screen.height) < 2
-    }
-
-    /// The red close dot of a standard macOS window.
-    static func appTarget(windowCocoa r: CGRect) -> CGPoint {
-        CGPoint(x: r.minX + 20, y: r.maxY - 14)
     }
 }
 
@@ -77,37 +36,33 @@ private extension CGRect { var area: CGFloat { isNull ? 0 : width * height } }
 final class DuckController {
     static let shared = DuckController()
 
-    /// The duck is drawn on a 128x96 canvas; it is shown at this fraction of that size.
-    static let scale: CGFloat = 0.42
-
     private let model = DuckModel()
     private var panel: NSPanel?
     private var aborted = false
-    private var parkedScreen: CGRect?
     private(set) var isRunning = false
     /// Set while walking home when a new target appears: every animation step then ends at once.
     private var uturn = false
 
-    private let s = DuckController.scale
+    private let s = DuckGeometry.scale
     private var spriteSize: CGSize { CGSize(width: DuckSpriteView.canvas.width * s, height: DuckSpriteView.canvas.height * s) }
-    private var beakTipExtended: CGFloat { 118 * s }   // beak tip when fully extended, facing right
-    private var feetToBeak: CGFloat { 44 * s }         // baseline -> beak height
-
     private init() {}
 
     func abort() {
         aborted = true
-        parkedScreen = nil
         panel?.orderOut(nil)   // the duck vanishes the moment the switch goes off
     }
 
     /// One outing: visit `first`, then keep asking `next` for further targets (more tabs to
     /// close) and visit each in turn; only when none are left does the duck head home and dock.
-    func run(_ first: DuckTrip, next: @escaping @MainActor () async -> DuckTrip? = { nil }) async {
+    func run(_ first: DuckTrip, hasQueuedTrip: @escaping @MainActor () -> Bool,
+             next: @escaping @MainActor () async -> DuckTrip? = { nil }) async {
         guard !isRunning else { return }
         isRunning = true
         aborted = false
-        defer { isRunning = false }
+        defer {
+            self.panel?.orderOut(nil)
+            isRunning = false
+        }
 
         let panel = ensurePanel()
         model.beak = 0; model.leanDegrees = 0; model.bob = 0; model.opacity = 1; model.scale = 1; model.footPhase = 0
@@ -120,11 +75,9 @@ final class DuckController {
         while true {
             let screen = stop.screenFrame
             let dir: CGFloat = stop.facingLeft ? -1 : 1
-            let gap: CGFloat = 1
-            let tipLocal = stop.facingLeft ? spriteSize.width - beakTipExtended : beakTipExtended
-            var standX = stop.target.x - dir * gap - tipLocal
-            standX = min(max(standX, screen.minX - 10), screen.maxX - spriteSize.width + 10)
-            let originY = min(max(stop.target.y - 50.5 * s, screen.minY + 5), screen.maxY - spriteSize.height - 5)
+            let point = DuckGeometry.visibleTarget(stop.target, on: screen)
+            let stand = DuckGeometry.stand(at: point, facingLeft: stop.facingLeft)
+            let standX = stand.x, originY = stand.y
 
             if let l = last, l.screen == screen {
                 // Next tab on the same display: walk over to it.
@@ -140,13 +93,17 @@ final class DuckController {
             } else {
                 // First stop (or a tab on another display): drop in from the top edge, then walk up to it.
                 model.facingLeft = stop.facingLeft
-                let approach = standX - dir * 90
-                place(panel, x: approach, y: screen.maxY + 4)
+                let approach = min(max(standX - dir * 90, screen.minX), screen.maxX - spriteSize.width)
+                // Order on the target display before dropping in. A panel ordered above
+                // the screen can end up in the adjacent display's Space.
+                panel.alphaValue = 0
+                place(panel, x: approach, y: screen.maxY - spriteSize.height)
                 panel.orderFrontRegardless()
                 await tween(1.2) { t in
-                    let e = 1 - pow(1 - t, 3)
+                    let e = CGFloat(1 - pow(1 - t, 3))
+                    panel.alphaValue = min(1, t * 5)
                     self.place(panel, x: approach, y: screen.maxY + 4 + (originY - screen.maxY - 4) * e)
-                    self.model.bob = CGFloat(sin(t * .pi * 4)) * 2 * (1 - t)
+                    self.model.bob = CGFloat(sin(t * .pi * 4) * 2 * (1 - t))
                 }
                 model.bob = 0
                 let walk = abs(standX - approach)
@@ -163,24 +120,24 @@ final class DuckController {
             // Lean in and extend the beak, then peck: a quick lunge while the close is dispatched.
             await tween(0.3) { t in
                 self.model.beak = CGFloat(t)
-                self.model.leanDegrees = Double(dir) * 6 * t
+                self.model.leanDegrees = 6 * t
             }
             if !aborted {
-                let closing = Task { @MainActor in await stop.action() }
-                await tween(0.1) { t in self.place(panel, x: standX + dir * 7 * CGFloat(t), y: originY) }
-                _ = await closing.value
+                await tween(0.1) { t in self.place(panel, x: standX + dir * DuckGeometry.lunge * CGFloat(t), y: originY) }
+                guard !aborted else { return }
+                _ = await stop.action()
                 await tween(0.18) { t in
-                    self.place(panel, x: standX + dir * 7 * CGFloat(1 - t), y: originY)
+                    self.place(panel, x: standX + dir * DuckGeometry.lunge * CGFloat(1 - t), y: originY)
                     self.model.beak = CGFloat(1 - t)
-                    self.model.leanDegrees = Double(dir) * 6 * (1 - t)
+                    self.model.leanDegrees = 6 * (1 - t)
                 }
             }
             guard !aborted else { return }
             model.beak = 0; model.leanDegrees = 0
-            guard let following = await next() else { break }
+            guard let following = await next(), !aborted else { break }
             stop = following
         }
-        guard !aborted, let end = last else { return }
+        guard !aborted, !hasQueuedTrip(), let end = last else { return }
 
         // Back home - only once nothing is left to close. While walking, keep asking for newly
         // opened matching tabs: if any appear, U-turn on the spot instead of docking first.
@@ -189,6 +146,7 @@ final class DuckController {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(800))
                 if Task.isCancelled || self.aborted { break }
+                if hasQueuedTrip() { self.uturn = true; break }
                 if let n = await next() { pending = n; self.uturn = true; break }
             }
         }
@@ -277,7 +235,6 @@ final class DuckController {
         guard !aborted, !uturn else { return false }
         panel.orderOut(nil)
         model.opacity = 1; model.scale = 1; model.facingLeft = false
-        parkedScreen = nil
         return true
     }
 
@@ -300,6 +257,9 @@ final class DuckController {
         if let panel { return panel }
         let p = DuckPanel(contentRect: NSRect(origin: .zero, size: spriteSize),
                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isFloatingPanel = true
+        p.animationBehavior = .none
+        p.canHide = false
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
@@ -307,7 +267,7 @@ final class DuckController {
         p.level = .screenSaver
         p.isReleasedWhenClosed = false
         p.hidesOnDeactivate = false
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        p.collectionBehavior = [.canJoinAllApplications, .canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         let root = DuckSpriteView(model: model)
             .scaleEffect(s, anchor: .topLeading)
             .frame(width: spriteSize.width, height: spriteSize.height, alignment: .topLeading)

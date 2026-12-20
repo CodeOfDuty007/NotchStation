@@ -1,8 +1,8 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-// The drag decision is Foundation-only so its file lifecycle can be tested
-// independently of AppKit and the application's Xcode dependencies.
+// Test the screenshot lifecycle and anti-doomscroll logic independently of
+// the app's window management and Xcode dependencies.
 let package = Package(
     name: "ScreenshotDragLifecycle",
     platforms: [.macOS(.v14)],
@@ -10,6 +10,15 @@ let package = Package(
         .library(name: "ScreenshotDragLifecycle", targets: ["ScreenshotDragLifecycle"])
     ],
     targets: [
+        .target(
+            name: "AntiDoomscrollLogic",
+            path: "boringNotch/components/AntiDoomscroll/Logic"
+        ),
+        .testTarget(
+            name: "AntiDoomscrollTests",
+            dependencies: ["AntiDoomscrollLogic"],
+            path: "Tests/AntiDoomscrollTests"
+        ),
         .target(
             name: "ScreenshotDragLifecycle",
             path: "boringNotch/components/Screenshots/Services",

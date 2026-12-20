@@ -43,19 +43,48 @@ enum DoomShot {
     /// Captures just this browser window (not the whole screen). Never blocks for long: window
     /// capture can hang or fail (e.g. full-screen windows on another Space), and the close must not
     /// wait on it, so it gives up after `timeout` seconds.
-    static func snapshot(pid: pid_t, quartzBounds: CGRect, timeout: Double = 1.5) async -> Snapshot? {
+    static func snapshot(pid: pid_t, windowID: CGWindowID?, quartzBounds: CGRect, timeout: Double = 1.5) async -> Snapshot? {
         guard CGPreflightScreenCaptureAccess() else { return nil }
-        return await withTimeout(timeout) { await rawSnapshot(pid: pid, quartzBounds: quartzBounds) }
+        return await withTimeout(timeout) { await rawSnapshot(pid: pid, windowID: windowID, quartzBounds: quartzBounds) }
+    }
+
+    /// Chrome can host the strip in a separate window in full screen. Sample just the
+    /// top of the browser on that display, including its auxiliary windows. Capturing
+    /// the page alone can scale the entire composite into the smaller page dimensions.
+    static func tabStrip(pid: pid_t, quartzFrame: CGRect, displayID: CGDirectDisplayID) async -> Snapshot? {
+        guard CGPreflightScreenCaptureAccess() else { return nil }
+        return await withTimeout(0.75) {
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+                guard let display = content.displays.first(where: { $0.displayID == displayID }),
+                      let app = content.applications.first(where: { $0.processID == pid }) else { return nil }
+                let filter = SCContentFilter(display: display, including: [app], exceptingWindows: [])
+                let config = SCStreamConfiguration()
+                let strip = CGRect(x: quartzFrame.minX, y: quartzFrame.minY, width: quartzFrame.width, height: 44)
+                let bounds = CGDisplayBounds(displayID)
+                guard bounds.contains(strip) else { return nil }
+                config.sourceRect = strip.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+                let scale = CGFloat(filter.pointPixelScale)
+                config.width = Int(strip.width * scale)
+                config.height = Int(strip.height * scale)
+                config.showsCursor = false
+                config.ignoreShadowsDisplay = true
+                let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+                return Snapshot(image: image, scale: scale)
+            } catch {
+                return nil
+            }
+        }
     }
 
     /// Snapshot saved as a PNG (before/after evidence).
     @discardableResult
-    static func capture(pid: pid_t, quartzBounds: CGRect, label: String) async -> URL? {
+    static func capture(pid: pid_t, windowID: CGWindowID?, quartzBounds: CGRect, label: String) async -> URL? {
         guard CGPreflightScreenCaptureAccess() else {
             log("screenshot \(label) skipped: Screen Recording permission not granted")
             return nil
         }
-        guard let snap = await snapshot(pid: pid, quartzBounds: quartzBounds) else {
+        guard let snap = await snapshot(pid: pid, windowID: windowID, quartzBounds: quartzBounds) else {
             log("screenshot \(label) skipped: capture failed or timed out")
             return nil
         }
@@ -65,14 +94,19 @@ enum DoomShot {
         return CGImageDestinationFinalize(dest) ? url : nil
     }
 
-    private static func rawSnapshot(pid: pid_t, quartzBounds: CGRect) async -> Snapshot? {
+    private static func rawSnapshot(pid: pid_t, windowID: CGWindowID?, quartzBounds: CGRect) async -> Snapshot? {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-            let candidates = content.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 }
-            guard let window = candidates.min(by: { distance($0.frame, quartzBounds) < distance($1.frame, quartzBounds) }) else { return nil }
+            // Never substitute another browser window if the original disappeared.
+            guard let window = content.windows.first(where: { candidate in
+                guard candidate.owningApplication?.processID == pid, candidate.windowLayer == 0 else { return false }
+                if let windowID { return candidate.windowID == windowID }
+                return candidate.frame == quartzBounds
+            }) else { return nil }
             let filter = SCContentFilter(desktopIndependentWindow: window)
             let scale = CGFloat(filter.pointPixelScale)
             let config = SCStreamConfiguration()
+            config.ignoreShadowsSingleWindow = true
             config.width = Int(filter.contentRect.width * scale)
             config.height = Int(filter.contentRect.height * scale)
             config.showsCursor = false
@@ -101,48 +135,5 @@ enum DoomShot {
             lock.lock(); let c = cont; cont = nil; lock.unlock()
             c?.resume(returning: value)
         }
-    }
-
-    private static func distance(_ a: CGRect, _ b: CGRect) -> CGFloat {
-        abs(a.minX - b.minX) + abs(a.minY - b.minY) + abs(a.width - b.width) + abs(a.height - b.height)
-    }
-}
-
-/// Finds where the active tab really ends by looking at a captured window, so the duck can aim at
-/// the real close button instead of an estimate.
-enum DoomTabProbe {
-    /// X of the active tab's close button, in points from the window's left edge, or nil when the
-    /// tab can't be located confidently. Works for Chromium-style tab strips: the active tab is the
-    /// only tab filled with a different colour from the strip, so a row just below the tab's top
-    /// edge (above the title text) is scanned for the extent of that fill.
-    static func activeCloseX(_ snap: DoomShot.Snapshot, estimated: CGFloat) -> CGFloat? {
-        let sc = snap.scale
-        let row = Int(10 * sc)
-        let img = snap.image
-        guard row < img.height - 1, let band = img.cropping(to: CGRect(x: 0, y: row, width: img.width, height: 1)) else { return nil }
-        let w = band.width
-        var px = [UInt8](repeating: 0, count: w * 4)
-        guard let ctx = CGContext(data: &px, width: w, height: 1, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.draw(band, in: CGRect(x: 0, y: 0, width: w, height: 1))
-
-        func color(_ x: Int) -> (Int, Int, Int) { (Int(px[x * 4]), Int(px[x * 4 + 1]), Int(px[x * 4 + 2])) }
-        func same(_ a: (Int, Int, Int), _ b: (Int, Int, Int)) -> Bool {
-            abs(a.0 - b.0) <= 14 && abs(a.1 - b.1) <= 14 && abs(a.2 - b.2) <= 14
-        }
-        let seed = Int((estimated - 60) * sc)
-        guard seed > 0, seed < w - 1 else { return nil }
-        let fill = color(seed)
-
-        var last = seed, gap = 0, x = seed + 1
-        while x < w {
-            if same(color(x), fill) { last = x; gap = 0 } else { gap += 1; if gap > Int(3 * sc) { break } }
-            x += 1
-        }
-        let right = CGFloat(last) / sc
-        // Sanity: the tab's right edge must be near where a close button is expected.
-        guard right > estimated - 40, right < estimated + 60 else { return nil }
-        return right - 16
     }
 }

@@ -21,7 +21,7 @@ This GPL-3.0 fork builds on [Boring Notch](https://github.com/TheBoredTeam/borin
 
 - **Screenshots.** A completed drag out of the tray can move the original to Trash. Try the gesture with a disposable screenshot first.
 - **Clipboard.** History starts automatically. Consider what you copy when sharing your screen.
-- **Focus limits.** Automation lets the duck read and close matching browser tabs. Screen Recording supports window snapshots for the local log. When a rule expires it can close multiple matching tabs or request that an app quit. The master switch stops enforcement.
+- **Focus limits.** Automation lets the duck read and close matching browser tabs. Screen Recording helps locate the tab’s close button and save window snapshots for the local log. When a rule expires it can close multiple matching tabs or request that an app quit. The master switch stops enforcement.
 
 See the [focus guide](docs/focus.md) for supported browsers, timing, logs, notifications and limitations.
 
@@ -39,7 +39,7 @@ open boringNotch.xcodeproj
 
 Choose the **boringNotch** scheme and press Command-R. The Xcode project keeps its upstream name. Hover over the notch to open it and use the menu bar icon to adjust settings.
 
-The separate [Swift package](Package.swift) tests the screenshot drag lifecycle. Run `swift test` from the repository root on a Mac to exercise that logic. Build the full application in Xcode.
+The separate [Swift package](Package.swift) tests the screenshot drag lifecycle, foreground time tracking, and how the duck locates the close button. Run `swift test` from the repository root on a Mac to exercise that logic. Build the full application in Xcode.
 
 ## Contributing
 

@@ -170,6 +170,9 @@
 		CB0500000000000000000205 /* InstalledApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB0500000000000000000105 /* InstalledApps.swift */; };
 		CB0500000000000000000206 /* AppDelegate+AntiDoomscroll.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB0500000000000000000106 /* AppDelegate+AntiDoomscroll.swift */; };
 		CB0500000000000000000207 /* AntiDoomscrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB0500000000000000000107 /* AntiDoomscrollView.swift */; };
+		CB0500000000000000000209 /* DuckGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB0500000000000000000109 /* DuckGeometry.swift */; };
+		CB050000000000000000020A /* DoomUsage.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB050000000000000000010A /* DoomUsage.swift */; };
+		CB050000000000000000020B /* DoomTabProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB050000000000000000010B /* DoomTabProbe.swift */; };
 		CB0500000000000000000208 /* DoomShot.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB0500000000000000000108 /* DoomShot.swift */; };
 /* End PBXBuildFile section */
 
@@ -364,6 +367,9 @@
 		CB0500000000000000000105 /* InstalledApps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstalledApps.swift; sourceTree = "<group>"; };
 		CB0500000000000000000106 /* AppDelegate+AntiDoomscroll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDelegate+AntiDoomscroll.swift"; sourceTree = "<group>"; };
 		CB0500000000000000000107 /* AntiDoomscrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiDoomscrollView.swift; sourceTree = "<group>"; };
+		CB0500000000000000000109 /* DuckGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logic/DuckGeometry.swift; sourceTree = "<group>"; };
+		CB050000000000000000010A /* DoomUsage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logic/DoomUsage.swift; sourceTree = "<group>"; };
+		CB050000000000000000010B /* DoomTabProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logic/DoomTabProbe.swift; sourceTree = "<group>"; };
 		CB0500000000000000000108 /* DoomShot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoomShot.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -423,6 +429,9 @@
 				CB0500000000000000000104 /* AntiDoomscrollManager.swift */,
 				CB0500000000000000000105 /* InstalledApps.swift */,
 				CB0500000000000000000106 /* AppDelegate+AntiDoomscroll.swift */,
+				CB0500000000000000000109 /* DuckGeometry.swift */,
+				CB050000000000000000010A /* DoomUsage.swift */,
+				CB050000000000000000010B /* DoomTabProbe.swift */,
 				CB0500000000000000000108 /* DoomShot.swift */,
 				CB0500000000000000000021 /* Views */,
 			);
@@ -1169,6 +1178,9 @@
 				CB0500000000000000000205 /* InstalledApps.swift in Sources */,
 				CB0500000000000000000206 /* AppDelegate+AntiDoomscroll.swift in Sources */,
 				CB0500000000000000000207 /* AntiDoomscrollView.swift in Sources */,
+				CB0500000000000000000209 /* DuckGeometry.swift in Sources */,
+				CB050000000000000000020A /* DoomUsage.swift in Sources */,
+				CB050000000000000000020B /* DoomTabProbe.swift in Sources */,
 				CB0500000000000000000208 /* DoomShot.swift in Sources */,
 				CB0300000000000000000001 /* ScreenshotSelectionModel.swift in Sources */,
 				1132E5142E777B920068732D /* YouTubeMusicNetworking.swift in Sources */,

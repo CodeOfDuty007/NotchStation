@@ -40,7 +40,8 @@ you overspend, a small duck walks out onto your desktop and closes the offending
 2. Choose **Website** (type `instagram.com`, or a path such as `reddit.com/r/all`) or **App** (pick from
    everything installed on your Mac), and a limit in minutes.
 3. Turn the slider on. macOS asks once per browser for **Automation** permission (to read and close tabs)
-   and once for **Screen Recording** (only for the before/after screenshots - the feature works without it).
+   and once for **Screen Recording** to locate tab buttons and save before/after screenshots. The duck can
+   still close tabs without Screen Recording.
 
 ### How time is counted
 
@@ -70,7 +71,7 @@ you overspend, a small duck walks out onto your desktop and closes the offending
   flight is sent home. There is no per-rule pause or reset button.
 - Browsers are never launched by the app: scripts only run against a browser that is already open. The tab's
   address is re-verified right before every close, so a different page is never closed in its place.
-- After a failed close the duck backs off for 3 minutes instead of retrying in a loop.
+- A failed close pauses retries for that tab or app for 3 minutes. Other targets remain eligible.
 - Each close is logged to `DoomLog/log.txt` in the app's Application Support folder (outcome and, if it
   failed, the exact reason), with a screenshot of just that browser window before and after.
 
@@ -80,11 +81,10 @@ app.
 
 ### Known limits
 
-- Browsers don't expose tab geometry, so the beak's aim at the close button is worked out from a screenshot
-  of the window (it finds where the active tab ends) and falls back to an estimate from the window frame and
-  tab count when Screen Recording is off. Native full screen hides the tab strip, so there the duck pecks the
-  top edge where the strip appears. Arc's sidebar tabs and Safari are estimates. The tab itself is always
-  closed by scripting, not by the click.
+- Chrome can put the tab strip in a separate window in full screen. The duck checks the strip for the
+  visible X. If Chrome hides the strip or Screen Recording is off, the duck estimates the position from the
+  window, display and tab count. Arc's sidebar tabs and Safari are estimates too. The close action always
+  uses the browser's scripting interface and checks the tab address.
 - Moving the browser window to another display mid-trip leaves the duck at the old spot.
 - Quitting an app from an app rule inside the macOS sandbox has not been verified; it falls back to hiding.
 
@@ -96,7 +96,8 @@ app.
 | `AntiDoomscrollManager.swift` | Always-on singleton: polling, time accounting, 12h renewal, enforcement queue and back-off |
 | `DoomRule.swift` | Rule model, URL normalisation/matching, usage ledger |
 | `DoomBrowser.swift` | Browser definitions and the AppleScript bridge (read front tab, list tabs, close one tab) |
-| `DuckController.swift` | Click-through overlay window, per-display geometry, multi-tab walk, home return |
+| `DuckController.swift` | Click-through overlay window, multi-tab walk, home return |
+| `Logic/` | Foreground time tracking, display and sprite geometry, tab close button detection |
 | `DuckSpriteView.swift` | The duck, drawn in SwiftUI from the design schema |
 | `DoomShot.swift` | Before/after window screenshots and the attempt log |
 | `InstalledApps.swift` | Installed-app scan for the app picker |

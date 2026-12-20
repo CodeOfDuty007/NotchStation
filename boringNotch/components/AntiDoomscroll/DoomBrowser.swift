@@ -49,11 +49,15 @@ struct DoomTab: Equatable {
     let index: Int
     /// Number of tabs in the window (used to estimate where the active tab sits).
     let count: Int
-    /// Stable per-tab id (Chromium browsers; set by the tab list only). 0 = unknown. Used solely to
-    /// remember tabs that failed to close - never for deciding what to close.
+    /// Chromium's stable ID is only used for back-off. Zero means unavailable.
     var tabID: Int = 0
     /// Window frame in AppleScript/Quartz global coordinates (origin top-left of the primary display).
     let bounds: CGRect
+
+    var key: String {
+        if tabID != 0 { return "id:\(browser.bundleID):\(tabID)" }
+        return "pos:\(browser.bundleID):\(windowID):\(index):\(url)"
+    }
 }
 
 enum BridgeError: Error { case denied, failed }
@@ -68,16 +72,21 @@ enum BrowserBridge {
         tell application id "\(browser.bundleID)"
             if (count of windows) is 0 then return {}
             set w to front window
-            return {URL of \(browser.activeTabExpression) of w, bounds of w, id of w, \(browser.activeIndexExpression), count of tabs of w}
+            set tid to 0
+            try
+                set tid to \(browser.isSafari ? "0" : "id of active tab of w")
+            end try
+            return {URL of \(browser.activeTabExpression) of w, bounds of w, id of w, \(browser.activeIndexExpression), count of tabs of w, tid}
         end tell
         """
         do {
-            guard let d = try await AppleScriptHelper.execute(script), d.numberOfItems == 5,
+            guard let d = try await read(script), d.numberOfItems == 6,
                   let url = d.atIndex(1)?.stringValue, !url.isEmpty,
-                  let rect = rect(from: d.atIndex(2)), let wid = d.atIndex(3)?.int32Value,
-                  let idx = d.atIndex(4)?.int32Value,
-                  let cnt = d.atIndex(5)?.int32Value else { return .success(nil) }
-            return .success(DoomTab(browser: browser, windowID: Int(wid), url: url, index: Int(idx), count: Int(cnt), bounds: rect))
+                  let rect = rect(from: d.atIndex(2)), let wid = integer(d.atIndex(3)), wid != 0,
+                  let idx = integer(d.atIndex(4)), let cnt = integer(d.atIndex(5)),
+                  idx > 0, idx <= cnt else { return .success(nil) }
+            return .success(DoomTab(browser: browser, windowID: wid, url: url, index: idx, count: cnt,
+                                    tabID: integer(d.atIndex(6)) ?? 0, bounds: rect))
         } catch { return .failure(classify(error)) }
     }
 
@@ -89,31 +98,36 @@ enum BrowserBridge {
         if application id "\(browser.bundleID)" is not running then return out
         tell application id "\(browser.bundleID)"
             repeat with w in windows
-                set wid to id of w
-                set b to bounds of w
-                set cnt to count of tabs of w
-                set i to 0
-                repeat with t in tabs of w
-                    set i to i + 1
-                    set u to URL of t
-                    set tid to \(browser.isSafari ? "0" : "id of t")
-                    if u is not missing value then set end of out to {wid, i, u, b, cnt, tid}
-                end repeat
+                try
+                    set tabURLs to URL of every tab of w
+                    set tabIDs to {}
+                    try
+                        set tabIDs to \(browser.isSafari ? "{}" : "id of every tab of w")
+                    end try
+                    set end of out to {id of w, bounds of w, tabURLs, tabIDs}
+                on error number errNum
+                    if errNum is -1743 or errNum is -1712 then error number errNum
+                end try
             end repeat
         end tell
         return out
         """
         do {
-            guard let d = try await AppleScriptHelper.execute(script) else { return .success([]) }
+            guard let d = try await read(script) else { return .success([]) }
             var tabs: [DoomTab] = []
             for n in stride(from: 1, through: d.numberOfItems, by: 1) {
-                guard let item = d.atIndex(n), item.numberOfItems == 6, let wid = item.atIndex(1)?.int32Value,
-                      let idx = item.atIndex(2)?.int32Value, let url = item.atIndex(3)?.stringValue,
-                      let r = rect(from: item.atIndex(4)), let cnt = item.atIndex(5)?.int32Value,
-                      let tid = item.atIndex(6)?.int32Value else { continue }
-                var tab = DoomTab(browser: browser, windowID: Int(wid), url: url, index: Int(idx), count: Int(cnt), bounds: r)
-                tab.tabID = Int(tid)
-                tabs.append(tab)
+                guard let item = d.atIndex(n), item.numberOfItems == 4,
+                      let wid = integer(item.atIndex(1)), wid != 0, let r = rect(from: item.atIndex(2)),
+                      let urls = item.atIndex(3), urls.numberOfItems > 0 else { continue }
+                let count = urls.numberOfItems
+                let ids = item.atIndex(4)
+                for index in 1...count {
+                    guard let url = urls.atIndex(index)?.stringValue, !url.isEmpty else { continue }
+                    // Tabs can change between the two bulk reads. Discard IDs if the lists no longer align.
+                    let id = ids?.numberOfItems == count ? integer(ids?.atIndex(index)) : nil
+                    tabs.append(DoomTab(browser: browser, windowID: wid, url: url, index: index, count: count,
+                                        tabID: id ?? 0, bounds: r))
+                }
             }
             return .success(tabs)
         } catch { return .failure(classify(error)) }
@@ -130,13 +144,13 @@ enum BrowserBridge {
             on error
                 return {}
             end try
-            return {bounds of w, count of tabs of w, \(tab.browser.activeIndexExpression), \(tab.browser.isSafari ? "name" : "title") of w}
+            return {bounds of w, count of tabs of w, \(tab.browser.activeIndexExpression), name of w}
         end tell
         """
-        guard let d = try? await AppleScriptHelper.execute(script), d.numberOfItems == 4,
-              let r = rect(from: d.atIndex(1)), let n = d.atIndex(2)?.int32Value,
-              let i = d.atIndex(3)?.int32Value else { return nil }
-        return (r, Int(n), Int(i), d.atIndex(4)?.stringValue ?? "")
+        guard let d = try? await read(script), d.numberOfItems == 4,
+              let r = rect(from: d.atIndex(1)), let n = integer(d.atIndex(2)),
+              let i = integer(d.atIndex(3)), i > 0, i <= n else { return nil }
+        return (r, n, i, d.atIndex(4)?.stringValue ?? "")
     }
 
     /// Closes one tab (foreground or background): the one at the observed index if it still has
@@ -186,15 +200,25 @@ enum BrowserBridge {
 
     // MARK: Helpers
 
+    /// A browser waiting on a dialog should not stall every subsequent poll for an Apple Event timeout.
+    private static func read(_ script: String) async throws -> NSAppleEventDescriptor? {
+        try await AppleScriptHelper.execute("with timeout of 3 seconds\n\(script)\nend timeout")
+    }
+
+    /// Chrome declares IDs as text. int32Value silently returns zero for a numeric text descriptor.
+    private static func integer(_ d: NSAppleEventDescriptor?) -> Int? {
+        d?.stringValue.flatMap(Int.init)
+    }
+
     static func escape(_ s: String) -> String {
         s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
     }
 
     private static func rect(from d: NSAppleEventDescriptor?) -> CGRect? {
         guard let d, d.numberOfItems == 4,
-              let l = d.atIndex(1)?.int32Value, let t = d.atIndex(2)?.int32Value,
-              let r = d.atIndex(3)?.int32Value, let b = d.atIndex(4)?.int32Value else { return nil }
-        return CGRect(x: Int(l), y: Int(t), width: Int(r - l), height: Int(b - t))
+              let l = integer(d.atIndex(1)), let t = integer(d.atIndex(2)),
+              let r = integer(d.atIndex(3)), let b = integer(d.atIndex(4)), r > l, b > t else { return nil }
+        return CGRect(x: CGFloat(l), y: CGFloat(t), width: CGFloat(r) - CGFloat(l), height: CGFloat(b) - CGFloat(t))
     }
 
     /// -1743 = the user denied Automation access to that browser.

@@ -23,7 +23,7 @@ final class DuckModel: ObservableObject {
 /// gradient #FFAE2B -> #F69C19 -> #C96707, cream highlight, vertical-oval eye, extending beak).
 /// Canvas is 128x96; the body is centred at x=48 so the beak has room to reach right.
 struct DuckSpriteView: View {
-    static let canvas = CGSize(width: 128, height: 96)
+    static let canvas = DuckGeometry.canvas
     @ObservedObject var model: DuckModel
 
     private let outline = Color(red: 0.149, green: 0.071, blue: 0.016)
@@ -55,7 +55,10 @@ struct DuckSpriteView: View {
             beak
         }
         .frame(width: Self.canvas.width, height: Self.canvas.height, alignment: .topLeading)
-        .rotationEffect(.degrees(model.leanDegrees), anchor: UnitPoint(x: 0.4, y: 0.9))
+        .rotationEffect(.degrees(model.leanDegrees), anchor: UnitPoint(
+            x: DuckGeometry.extendedTip.x / Self.canvas.width,
+            y: DuckGeometry.extendedTip.y / Self.canvas.height
+        ))
         .offset(y: model.bob)
         .scaleEffect(x: model.facingLeft ? -1 : 1, y: 1)
         .scaleEffect(model.scale)
